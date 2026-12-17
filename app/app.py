@@ -1,24 +1,24 @@
 import json
 import os
-import joblib
 import pandas as pd
+import requests
 import streamlit as st
 
 st.set_page_config(page_title="AirBnB Price Predictor", page_icon="🏠", layout="wide")
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MODEL_PATH = os.path.join(BASE_DIR, "models", "airbnb_price_model.joblib")
 META_PATH = os.path.join(BASE_DIR, "models", "model_meta.json")
 FIG_PATH = os.path.join(BASE_DIR, "figures", "eda_and_model_results.png")
 
-@st.cache_resource
-def load_artifacts():
-    model = joblib.load(MODEL_PATH)
-    with open(META_PATH, "r", encoding="utf-8") as f:
-        meta = json.load(f)
-    return model, meta
+# Adresse de l'API du modèle (app/api/main.py), modifiable pour la version en ligne
+API_URL = os.environ.get("API_URL", "http://localhost:8000")
 
-model, meta = load_artifacts()
+@st.cache_resource
+def load_meta():
+    with open(META_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+meta = load_meta()
 
 st.title("🏠 Estimation du prix d'une nuitée AirBnB")
 st.markdown(
@@ -59,7 +59,10 @@ with tab_pred:
         longitude = st.number_input("Longitude", value=float(coords["longitude"]), format="%.5f")
 
     if st.button("Estimer le prix de la nuitée", type="primary", use_container_width=True):
-        row = pd.DataFrame([{
+        logement = {
+            "city": city,
+            "room_type": room_type,
+            "property_type_grp": property_type_grp,
             "accommodates": accommodates,
             "bedrooms": bedrooms,
             "beds": beds,
@@ -70,16 +73,28 @@ with tab_pred:
             "availability_30": availability_30,
             "latitude": latitude,
             "longitude": longitude,
-            "host_is_superhost_bin": int(host_is_superhost),
-            "instant_bookable_bin": int(instant_bookable),
+            "host_is_superhost": host_is_superhost,
+            "instant_bookable": instant_bookable,
             "scrape_month": scrape_month,
-            "city": city,
-            "room_type": room_type,
-            "property_type_grp": property_type_grp
-        }])
-        pred = float(model.predict(row)[0])
-        st.success(f"### 💰 Prix conseillé : **{pred:.2f} / nuit**")
-        st.info(f"Fourchette indicative (+/- 15 %) : **{pred * 0.85:.0f} — {pred * 1.15:.0f}**")
+        }
+        # La prédiction est faite par l'API, l'app ne charge pas le modèle elle-même
+        try:
+            reponse = requests.post(f"{API_URL}/predict", json=logement, timeout=30)
+            reponse.raise_for_status()
+            resultat = reponse.json()
+        except requests.exceptions.ConnectionError:
+            st.error(
+                f"Impossible de joindre l'API ({API_URL}). "
+                "Lance-la depuis la racine du projet : `uvicorn app.api.main:app`"
+            )
+        except requests.exceptions.HTTPError:
+            st.error(f"L'API a refusé la demande : {reponse.json().get('detail')}")
+        else:
+            st.success(f"### 💰 Prix conseillé : **{resultat['prix']:.2f} € / nuit**")
+            st.info(
+                f"Fourchette indicative (+/- 15 %) : "
+                f"**{resultat['fourchette_basse']:.0f} € — {resultat['fourchette_haute']:.0f} €**"
+            )
 
 with tab_eda:
     st.subheader("Comparaison des modèles sur le jeu de test (20 %)")
