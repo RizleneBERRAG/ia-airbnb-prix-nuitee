@@ -1,7 +1,6 @@
 import json
 import math
 import os
-import altair as alt
 import folium
 import pandas as pd
 import requests
@@ -122,61 +121,6 @@ def carte_zones(city, latitude, longitude):
                        returned_objects=["last_clicked"], key="carte")
     return geo is not None, (sortie or {}).get("last_clicked")
 
-def afficher_revenu(logement):
-    """Courbe du revenu mensuel selon le prix demandé (route /revenu de l'API)."""
-    try:
-        r = requests.post(f"{API_URL}/revenu", json=logement, timeout=90)
-        r.raise_for_status()
-        rev = r.json()
-    except requests.exceptions.RequestException:
-        st.warning("La courbe du revenu mensuel n'est pas disponible pour le moment.")
-        return
-
-    st.subheader("📈 Quel prix rapporte le plus sur un mois ?")
-    courbe = pd.DataFrame(rev["courbe"])
-    marche = courbe[courbe["ecart"] == 0].iloc[0]
-    meilleur = courbe.loc[courbe["revenu_mensuel"].idxmax()]
-
-    base = alt.Chart(courbe).encode(
-        x=alt.X("prix:Q", title="Prix de la nuitée (€)", scale=alt.Scale(zero=False)),
-        y=alt.Y("revenu_mensuel:Q", title="Revenu du mois (€)", scale=alt.Scale(zero=False)),
-        tooltip=[
-            alt.Tooltip("prix:Q", title="Prix (€)", format=".0f"),
-            alt.Tooltip("nuits_louees:Q", title="Nuits louées / mois", format=".1f"),
-            alt.Tooltip("revenu_mensuel:Q", title="Revenu du mois (€)", format=".0f"),
-        ],
-    )
-    reperes = pd.DataFrame([
-        {"prix": marche["prix"], "revenu_mensuel": marche["revenu_mensuel"], "repere": "Prix du marché"},
-        {"prix": meilleur["prix"], "revenu_mensuel": meilleur["revenu_mensuel"], "repere": "Meilleur revenu"},
-    ])
-    points = alt.Chart(reperes).mark_point(size=140, filled=True).encode(
-        x="prix:Q", y="revenu_mensuel:Q",
-        color=alt.Color("repere:N", title=None,
-                        scale=alt.Scale(domain=["Prix du marché", "Meilleur revenu"], range=["#4c78a8", "#2e9d4f"])),
-    )
-    st.altair_chart(base.mark_line(strokeWidth=3, color="#c8374a") + base.mark_circle(size=40, color="#c8374a") + points,
-                    use_container_width=True)
-
-    if rev["gain_mensuel"] > 0:
-        st.success(
-            f"Au prix du marché (**{marche['prix']:.0f} €**), le logement se loue environ "
-            f"**{marche['nuits_louees']:.1f} nuits** par mois et rapporte **{marche['revenu_mensuel']:.0f} €**. "
-            f"À **{meilleur['prix']:.0f} €**, il se loue un peu moins (**{meilleur['nuits_louees']:.1f} nuits**) "
-            f"mais rapporte **{meilleur['revenu_mensuel']:.0f} €**, soit **+{rev['gain_mensuel']:.0f} € par mois**."
-        )
-    else:
-        st.success(
-            f"Le prix du marché (**{marche['prix']:.0f} €**) est déjà celui qui rapporte le plus : "
-            f"environ **{marche['nuits_louees']:.1f} nuits** louées et **{marche['revenu_mensuel']:.0f} €** par mois."
-        )
-    st.caption(
-        "Nuits louées estimées à partir des avis des 12 derniers mois (méthode d'Inside Airbnb), "
-        "et de la façon dont l'occupation baisse quand une annonce est plus chère que les logements "
-        "comparables de son quartier. On ne cherche qu'entre -30 % et +30 % du prix du marché : "
-        "au-delà, les données ne permettent plus de conclure."
-    )
-
 st.title("🏠 Estimation du prix d'une nuitée AirBnB")
 st.markdown(
     "Application de prédiction de prix basée sur les données **Inside Airbnb** "
@@ -281,7 +225,6 @@ with tab_pred:
                 f"Fourchette indicative (+/- 15 %) : "
                 f"**{resultat['fourchette_basse']:.0f} € — {resultat['fourchette_haute']:.0f} €**"
             )
-            afficher_revenu(logement)
 
 with tab_eda:
     st.subheader("Comparaison des modèles sur le jeu de test (20 %)")
