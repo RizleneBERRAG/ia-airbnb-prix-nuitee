@@ -44,9 +44,11 @@ train_airbnb.py                  nettoyage, comparaison des modèles, export du 
 notebooks/                       démarche détaillée en notebook
 figures/                         figure récapitulative affichée dans la WebApp
 scripts/download_insideairbnb.py téléchargement des données Inside Airbnb
+scripts/build_demande.py         courbe de demande (occupation selon le prix) pour le revenu mensuel
 scripts/build_zones.py           calcul des zones vert / orange / rouge de la carte
 models/airbnb_price_model.joblib modèle Random Forest entraîné (20 Mo)
 models/model_meta.json           scores des modèles, statistiques par ville, valeurs acceptées
+models/demande.json              courbe de demande de chaque ville
 models/zones.json                quartiers de chaque ville avec leur couleur (1 Mo)
 render.yaml                      déploiement de l'API sur Render
 requirements-api.txt             dépendances de l'API seule
@@ -113,6 +115,7 @@ L'API (`app/api/main.py`, FastAPI) charge le modèle une seule fois au démarrag
 
 - `GET /` vérifie que l'API tourne ;
 - `GET /options` renvoie les villes et les types de logement que le modèle connaît ;
+- `POST /revenu` reçoit le même logement que `/predict` et renvoie le revenu du mois pour des prix de -30 % à +30 %, avec le prix qui rapporte le plus (voir « Revenu mensuel ») ;
 - `GET /zones?city=Lyon` renvoie les quartiers de la ville au format GeoJSON, avec leur couleur (voir « Carte des zones ») ;
 - `POST /predict` reçoit les caractéristiques d'un logement et renvoie le prix conseillé, avec une fourchette de plus ou moins 15 %.
 
@@ -127,6 +130,36 @@ curl -X POST https://ia-airbnb-api.onrender.com/predict -H "Content-Type: applic
 Réponse : `{"prix": 202.98, "fourchette_basse": 173.0, "fourchette_haute": 233.0, "devise": "€"}`. En local, remplacer l'adresse par `http://localhost:8000`.
 
 La WebApp (`app/app.py`, Streamlit) propose un formulaire, envoie le logement à l'API et affiche le prix. Un second onglet montre la comparaison des modèles et les statistiques par ville. Par défaut, elle cherche l'API sur `http://localhost:8000`. Une autre adresse se règle avec la variable d'environnement `API_URL`, ou dans les secrets Streamlit pour la version en ligne.
+
+## Revenu mensuel : quel prix rapporte le plus ?
+
+Après le prix conseillé, la WebApp affiche une courbe du revenu du mois selon le prix demandé, de -30 % à +30 % du prix du marché, et indique le prix qui rapporte le plus. Le prix d'une nuitée ne dit pas tout : un prix plus haut rapporte plus par nuit, mais le logement se loue moins souvent. Ce qui compte pour un propriétaire, c'est le revenu sur le mois.
+
+Le calcul est fait par l'API (`POST /revenu`, mêmes entrées que `/predict`) :
+
+```text
+revenu du mois = prix x nuits louées        nuits louées = 30 x occupation(prix relatif)
+```
+
+La courbe d'occupation vient de `scripts/build_demande.py`, ville par ville :
+
+1. Les nuits louées par an de chaque annonce sont estimées avec la méthode d'Inside Airbnb : avis des 12 derniers mois / 0,5 (environ un voyageur sur deux laisse un avis) x durée du séjour (le nombre de nuits minimum, au moins 3), plafonnées à 255 nuits (70 %).
+2. Le prix relatif d'une annonce est son prix divisé par le prix médian des annonces comparables : même quartier, même type de logement, même capacité. À 1,2, l'annonce est 20 % plus chère que ses voisines.
+3. On ajuste une droite `occupation = a + b x prix relatif` sur les annonces entre 0,7 et 1,6.
+
+| Ville | Occupation au prix du marché | Effet de +10 % de prix sur l'occupation | Annonces utilisées |
+|---|---:|---:|---:|
+| Bordeaux | 20 % | -1,2 point | 4 977 |
+| Lyon | 26 % | -1,0 point | 3 444 |
+| Paris | 21 % | -0,6 point | 26 075 |
+| Pays Basque | 16 % | -1,3 point | 4 988 |
+
+L'occupation baisse bien quand le prix monte, dans les quatre villes. Mais elle baisse moins vite que le prix ne monte : dans ces données, augmenter un peu son prix augmente presque toujours le revenu, et le meilleur prix est au-dessus du prix du marché. Sans limite, le calcul conseillerait de doubler le prix à Paris, ce qui n'est pas crédible. Un logement plus cher que ses voisins est souvent aussi plus grand ou mieux équipé, donc son occupation baisse moins que celle d'un même logement dont on augmenterait simplement le prix (biais de confusion). La pente est donc sous-estimée. C'est pour ça qu'on ne cherche le meilleur prix qu'entre -30 % et +30 % du prix du marché, et qu'il faut lire le résultat comme une tendance, pas comme un prix exact. Pour recalculer la courbe :
+
+```bash
+python scripts/download_insideairbnb.py
+python scripts/build_demande.py
+```
 
 ## Carte des zones
 

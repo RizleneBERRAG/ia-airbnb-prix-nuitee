@@ -38,6 +38,18 @@ if os.path.exists(ZONES_PATH):
     with open(ZONES_PATH, encoding="utf-8") as f:
         zones = json.load(f)
 
+# Courbe de demande (scripts/build_demande.py), pour la route /revenu. Facultative elle aussi
+DEMANDE_PATH = os.path.join(BASE_DIR, "models", "demande.json")
+demande = None
+if os.path.exists(DEMANDE_PATH):
+    with open(DEMANDE_PATH, encoding="utf-8") as f:
+        demande = json.load(f)
+
+# On ne cherche le meilleur prix qu'entre -30 % et +30 % du prix du marché :
+# au-delà, la courbe de demande n'est plus fiable (voir scripts/build_demande.py)
+PLAGE_PRIX = [round(0.70 + 0.05 * i, 2) for i in range(13)]
+NUITS_PAR_MOIS = 30
+
 app = FastAPI(
     title="API prix Airbnb",
     description="Prédit le prix d'une nuitée Airbnb (Bordeaux, Lyon, Paris, Pays Basque).",
@@ -106,8 +118,26 @@ def zones_ville(city: str):
     return zones[city]
 
 
-@app.post("/predict", response_model=Prediction)
-def predire(logement: Logement):
+class PointRevenu(BaseModel):
+    prix: float
+    ecart: float = Field(..., description="Écart au prix du marché, en % (-30 à +30)")
+    nuits_louees: float
+    revenu_mensuel: float
+
+
+class Revenu(BaseModel):
+    prix_marche: float
+    revenu_prix_marche: float
+    prix_optimal: float
+    revenu_optimal: float
+    gain_mensuel: float
+    occupation_prix_marche: float
+    courbe: list[PointRevenu]
+    devise: str = "€"
+
+
+def prix_marche(logement: Logement) -> float:
+    """Prix prédit par la Random Forest (le même calcul sert à /predict et à /revenu)."""
     # Le modèle n'a appris que ces valeurs : on refuse le reste plutôt que de prédire n'importe quoi
     for champ, valeurs in [
         ("city", meta["cities"]),
@@ -125,9 +155,54 @@ def predire(logement: Logement):
     donnees["host_is_superhost_bin"] = int(donnees.pop("host_is_superhost"))
     donnees["instant_bookable_bin"] = int(donnees.pop("instant_bookable"))
 
-    prix = float(model.predict(pd.DataFrame([donnees]))[0])
+    return float(model.predict(pd.DataFrame([donnees]))[0])
+
+
+@app.post("/predict", response_model=Prediction)
+def predire(logement: Logement):
+    prix = prix_marche(logement)
     return Prediction(
         prix=round(prix, 2),
         fourchette_basse=round(prix * 0.85),
         fourchette_haute=round(prix * 1.15),
+    )
+
+
+@app.post("/revenu", response_model=Revenu)
+def revenu(logement: Logement):
+    """Revenu du mois selon le prix demandé, et prix qui rapporte le plus.
+
+    revenu = prix x nuits louées, avec nuits louées = 30 x occupation(prix relatif),
+    l'occupation venant de la courbe de demande de la ville (scripts/build_demande.py).
+    """
+    if demande is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Courbe de demande absente. Lance : python scripts/build_demande.py",
+        )
+    p0 = prix_marche(logement)
+    a, b = demande[logement.city]["a"], demande[logement.city]["b"]
+
+    courbe = []
+    for r in PLAGE_PRIX:
+        # Occupation bornée entre 2 % et 70 % (le plafond d'Inside Airbnb)
+        occupation = min(max(a + b * r, 0.02), 0.70)
+        nuits = NUITS_PAR_MOIS * occupation
+        courbe.append(PointRevenu(
+            prix=round(p0 * r, 2),
+            ecart=round((r - 1) * 100),
+            nuits_louees=round(nuits, 1),
+            revenu_mensuel=round(p0 * r * nuits, 2),
+        ))
+
+    marche = next(pt for pt in courbe if pt.ecart == 0)
+    meilleur = max(courbe, key=lambda pt: pt.revenu_mensuel)
+    return Revenu(
+        prix_marche=round(p0, 2),
+        revenu_prix_marche=marche.revenu_mensuel,
+        prix_optimal=meilleur.prix,
+        revenu_optimal=meilleur.revenu_mensuel,
+        gain_mensuel=round(meilleur.revenu_mensuel - marche.revenu_mensuel, 2),
+        occupation_prix_marche=round(a + b, 4),
+        courbe=courbe,
     )
