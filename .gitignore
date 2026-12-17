@@ -18,3 +18,10 @@ venv/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Ignorer les données lourdes et les modèles > 100 Mo
+*.csv
+*.csv.gz
+data/*.csv
+data/*.csv.gz
+models/*.joblib

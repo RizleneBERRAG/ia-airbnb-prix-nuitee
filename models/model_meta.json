@@ -1,0 +1,123 @@
+{
+  "cities": [
+    "Bordeaux",
+    "Lyon",
+    "Paris",
+    "Pays Basque"
+  ],
+  "dates_by_city": {
+    "Bordeaux": [
+      "2026-09-19"
+    ],
+    "Lyon": [
+      "2026-09-19"
+    ],
+    "Paris": [
+      "2026-09-17",
+      "2026-09-18",
+      "2026-09-19",
+      "2026-09-20",
+      "2026-09-21",
+      "2026-09-22",
+      "2026-09-23",
+      "2026-09-24"
+    ],
+    "Pays Basque": [
+      "2026-09-19",
+      "2026-09-20"
+    ]
+  },
+  "room_types": [
+    "Entire home/apt",
+    "Hotel room",
+    "Private room",
+    "Shared room"
+  ],
+  "property_types": [
+    "Entire condo",
+    "Entire home",
+    "Entire loft",
+    "Entire rental unit",
+    "Entire townhouse",
+    "Other",
+    "Private room in bed and breakfast",
+    "Private room in condo",
+    "Private room in home",
+    "Private room in rental unit",
+    "Private room in townhouse",
+    "Room in boutique hotel",
+    "Room in hotel"
+  ],
+  "city_coords": {
+    "Bordeaux": {
+      "latitude": 44.83902,
+      "longitude": -0.57758
+    },
+    "Lyon": {
+      "latitude": 45.75957,
+      "longitude": 4.83664
+    },
+    "Paris": {
+      "latitude": 48.86486,
+      "longitude": 2.3462
+    },
+    "Pays Basque": {
+      "latitude": 43.44506,
+      "longitude": -1.53353
+    }
+  },
+  "model_metrics": [
+    {
+      "Modèle": "Régression linéaire simple (accommodates)",
+      "R2": 0.2365,
+      "RMSE": 127.78,
+      "MAE": 94.9
+    },
+    {
+      "Modèle": "Régression linéaire multiple",
+      "R2": 0.4841,
+      "RMSE": 105.04,
+      "MAE": 76.82
+    },
+    {
+      "Modèle": "Random Forest Regressor",
+      "R2": 0.6841,
+      "RMSE": 82.19,
+      "MAE": 55.21
+    }
+  ],
+  "summary_city": {
+    "Bordeaux": {
+      "count": 7280,
+      "mean": 123.06,
+      "median": 102.82,
+      "std": 74.3,
+      "min": 15.73,
+      "max": 375.0
+    },
+    "Lyon": {
+      "count": 4790,
+      "mean": 119.01,
+      "median": 106.5,
+      "std": 58.01,
+      "min": 16.86,
+      "max": 316.5
+    },
+    "Paris": {
+      "count": 41026,
+      "mean": 250.05,
+      "median": 207.25,
+      "std": 157.92,
+      "min": 20.13,
+      "max": 799.0
+    },
+    "Pays Basque": {
+      "count": 7723,
+      "mean": 166.29,
+      "median": 131.75,
+      "std": 102.8,
+      "min": 19.38,
+      "max": 519.29
+    }
+  }
+}

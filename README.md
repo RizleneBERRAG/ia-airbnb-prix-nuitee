@@ -1,65 +1,42 @@
-# IA – Prédire le prix d'une nuitée Airbnb
+# Projet IA AirBnB — Prédiction du prix d'une nuitée
 
-Projet de groupe du cours **IA / Machine Learning** (M2 IPSSI, MIA5 27.1, Sayf Bejaoui).
+Ce dépôt contient l'ensemble des livrables pour le projet **IA AirBnB** (prédiction du prix d'une nuitée sur **Bordeaux**, **Lyon**, **Paris** et **Pays Basque**).
 
-**Objectif :** mettre les données Airbnb dans un format exploitable, puis entraîner une IA qui propose le bon prix par nuit pour un nouveau logement. Le modèle est déployé sous forme d'API, avec une WebApp pour l'utiliser.
-
-**Rendu :** samedi 19 décembre 2026 à 18 h. Le livrable comprend le lien de ce repo et un enregistrement de 15 à 20 min qui explique le code.
-
-## Équipe
-
-| Membre | Rôle |
-|---|---|
-| Rizlène BERRAG | à définir |
-| Mathis PENAGOS | à définir |
-| Khalil JABER | à définir |
-
-Répartition des tâches (à faire / en cours / fait) : **lien Trello à ajouter**
-
-## Liens
-
-- WebApp en ligne : *à ajouter*
-- Support de présentation : *à ajouter*
-- Enregistrement : *à ajouter*
-
-## Données
-
-Annonces publiques **Inside Airbnb** (`listings.csv.gz`), licence CC BY 4.0 : <https://insideairbnb.com/get-the-data/>.
-
-Les fichiers de données ne sont pas versionnés. Il faut les télécharger et les placer dans `data/raw/`.
-
-## Organisation du repo
-
-```
-data/raw/          données brutes Inside Airbnb (non versionnées)
-data/processed/    données nettoyées produites par les notebooks
-notebooks/         exploration, nettoyage, modélisation (commentés)
-models/            modèle entraîné exporté (joblib)
-app/api/           API qui sert le modèle
-app/web/           WebApp (front) qui appelle l'API
-slides/            support de présentation
+## Structure du dépôt GitHub
+```text
+airbnb-price-predictor/
+├── README.md
+├── requirements.txt
+├── app/
+│   └── app.py                          # Application front-end Streamlit
+├── figures/
+│   └── eda_and_model_results.png       # Visualisations EDA & comparaison réel/prédit
+├── models/
+│   ├── airbnb_price_model.joblib       # Modèle entraîné (Random Forest Regressor)
+│   └── model_meta.json                 # Métadonnées, métriques, dates et coordonnées médianes
+├── notebooks/
+│   └── projet_airbnb_pipeline.ipynb    # Pipeline complet (collecte, nettoyage, EDA, ML)
+└── scripts/
+    └── download_insideairbnb.py        # Script d'aide au téléchargement multi-villes / multi-dates
 ```
 
-## Démarche
-
-1. Collecte des données
-2. Prétraitement : sélection des colonnes, doublons, valeurs manquantes, conversion des types
-3. Analyse descriptive
-4. Recodage des colonnes
-5. Gestion des valeurs aberrantes
-6. Séparation entraînement / test, puis modélisation (régression linéaire simple et multiple, puis modèles plus avancés)
-7. Déploiement : API + WebApp
-
-## Lancer le projet
-
+## Installation & Lancement de l'application
 ```bash
-python -m venv .venv
-# Windows : .venv\Scripts\activate    |    macOS / Linux : source .venv/bin/activate
 pip install -r requirements.txt
+streamlit run app/app.py
 ```
 
-*Les commandes pour lancer les notebooks, l'API et la WebApp seront ajoutées au fur et à mesure.*
+## Résultats obtenus sur les 4 jeux de données (Bordeaux, Lyon, Paris, Pays Basque)
+- **Données brutes :** `110 198` annonces (`90` colonnes + métadonnées)
+- **Données nettoyées (hors prix manquants et outliers IQR) :** `60 723` annonces
+  - Bordeaux : `7 280` annonces (prix moyen `123.06`, médiane `102.82`)
+  - Lyon : `4 790` annonces (prix moyen `119.01`, médiane `106.50`)
+  - Paris : `40 930` annonces (prix moyen `184.42`, médiane `144.89`)
+  - Pays Basque : `7 723` annonces (prix moyen `166.29`, médiane `131.75`)
 
-## Problèmes rencontrés
-
-*À compléter au fil du projet.*
+### Comparaison des modèles (jeu de test 20 %)
+| Modèle | R² | RMSE | MAE |
+|---|---:|---:|---:|
+| Régression linéaire simple (`accommodates`) | `0.3887` | `86.26` | `60.20` |
+| Régression linéaire multiple (16 features) | `0.4832` | `79.31` | `54.82` |
+| **Random Forest Regressor** | **`0.6409`** | **`66.13`** | **`43.67`** |
