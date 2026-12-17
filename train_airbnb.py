@@ -75,15 +75,15 @@ df["host_is_superhost_bin"] = (df["host_is_superhost"].astype(str).str.lower() =
 df["instant_bookable_bin"] = (df["instant_bookable"].astype(str).str.lower() == "t").astype(int)
 
 # 3. Filtrage outliers IQR par ville
-def iqr_filter(group):
-    q1 = group["price_clean"].quantile(0.25)
-    q3 = group["price_clean"].quantile(0.75)
-    iqr = q3 - q1
-    lower = max(15.0, q1 - 1.5 * iqr)
-    upper = min(1000.0, q3 + 2.0 * iqr)
-    return group[(group["price_clean"] >= lower) & (group["price_clean"] <= upper)]
+# Bornes calculées ville par ville (transform garde la colonne "city", y compris avec pandas 3)
+prix_par_ville = df.groupby("city")["price_clean"]
+q1 = prix_par_ville.transform(lambda s: s.quantile(0.25))
+q3 = prix_par_ville.transform(lambda s: s.quantile(0.75))
+iqr = q3 - q1
+lower = (q1 - 1.5 * iqr).clip(lower=15.0)
+upper = (q3 + 2.0 * iqr).clip(upper=1000.0)
 
-df_clean = df.groupby("city", group_keys=False).apply(iqr_filter).reset_index(drop=True)
+df_clean = df[(df["price_clean"] >= lower) & (df["price_clean"] <= upper)].reset_index(drop=True)
 print(f"Dataset nettoyé : {df_clean.shape[0]:,} lignes")
 
 top_props = df_clean["property_type"].value_counts().head(12).index
