@@ -81,9 +81,9 @@
     },
     {
       "Modèle": "Random Forest Regressor",
-      "R2": 0.6841,
-      "RMSE": 82.19,
-      "MAE": 55.21
+      "R2": 0.6875,
+      "RMSE": 81.75,
+      "MAE": 54.87
     }
   ],
   "summary_city": {

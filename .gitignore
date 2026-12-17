@@ -19,9 +19,8 @@ venv/
 Thumbs.db
 desktop.ini
 
-# Ignorer les données lourdes et les modèles > 100 Mo
+# Ignorer les données lourdes (le modèle, compressé, fait environ 20 Mo et reste versionné)
 *.csv
 *.csv.gz
 data/*.csv
 data/*.csv.gz
-models/*.joblib

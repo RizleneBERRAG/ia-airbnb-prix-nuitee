@@ -121,7 +121,7 @@ pipe_lr = Pipeline([("prep", preprocessor), ("model", LinearRegression())])
 pipe_lr.fit(X_train, y_train)
 pred_lr = pipe_lr.predict(X_test)
 
-pipe_rf = Pipeline([("prep", preprocessor), ("model", RandomForestRegressor(n_estimators=100, max_depth=16, random_state=42, n_jobs=-1))])
+pipe_rf = Pipeline([("prep", preprocessor), ("model", RandomForestRegressor(n_estimators=100, max_depth=16, min_samples_leaf=3, random_state=42, n_jobs=-1))])
 pipe_rf.fit(X_train, y_train)
 pred_rf = pipe_rf.predict(X_test)
 
@@ -142,7 +142,8 @@ print("\n=== Performances sur le jeu de test ===")
 print(pd.DataFrame(results).to_string(index=False))
 
 # 5. Sauvegarde
-joblib.dump(pipe_rf, "models/airbnb_price_model.joblib")
+# min_samples_leaf=3 + compression : le modèle passe de 169 Mo à environ 20 Mo et tient sur GitHub
+joblib.dump(pipe_rf, "models/airbnb_price_model.joblib", compress=3)
 dates_by_city = {
     city: sorted(df_raw[df_raw["city"] == city]["last_scraped"].dropna().unique().tolist())
     for city in sorted(FILES.keys())
