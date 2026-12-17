@@ -2,6 +2,11 @@
 
 Projet de groupe du cours IA / Machine Learning (M2 IPSSI, MIA5 27.1). Un propriétaire veut mettre son logement sur Airbnb et se demande à quel prix le proposer. On a entraîné un modèle sur les annonces publiques de Bordeaux, Lyon, Paris et du Pays Basque, puis on l'a déployé sous forme d'API, avec une WebApp pour l'utiliser.
 
+- WebApp en ligne : https://ia-airbnb-prix-nuitee.streamlit.app
+- API en ligne : https://ia-airbnb-api.onrender.com (documentation interactive sur [/docs](https://ia-airbnb-api.onrender.com/docs))
+
+Les deux tournent sur des offres gratuites. L'API s'endort après 15 minutes sans visite : la première estimation peut alors prendre jusqu'à une minute, le temps qu'elle redémarre.
+
 Équipe : Rizlène Berrag, Mathis Penagos, Khalil Jaber. La répartition des tâches (à faire, en cours, fait) est sur notre [tableau Trello](https://trello.com/b/uvYu5A4c).
 
 ## Lancer le projet
@@ -16,7 +21,7 @@ pip install -r requirements.txt
 # 1. Télécharger les données (environ 58 Mo compressés, 260 Mo une fois décompressés)
 python scripts/download_insideairbnb.py
 
-# 2. Nettoyer les données et entraîner les modèles (environ 15 secondes)
+# 2. Nettoyer les données et réentraîner les modèles (facultatif, le modèle est déjà dans models/)
 python train_airbnb.py
 
 # 3. Lancer l'API du modèle (http://localhost:8000, documentation sur /docs)
@@ -26,9 +31,9 @@ uvicorn app.api.main:app
 streamlit run app/app.py
 ```
 
-Les données et le modèle entraîné ne sont pas dans le dépôt : GitHub refuse les fichiers de plus de 100 Mo (le fichier de Paris fait 180 Mo, le modèle 169 Mo). Les étapes 1 et 2 les recréent à l'identique.
+Les données ne sont pas dans le dépôt : GitHub refuse les fichiers de plus de 100 Mo, et celui de Paris fait 180 Mo. L'étape 1 les télécharge. Le modèle entraîné, lui, est versionné (20 Mo, voir plus bas), donc l'API et la WebApp marchent sans réentraîner.
 
-Le notebook `notebooks/projet_airbnb_complet.ipynb` reprend la même démarche cellule par cellule.
+Le notebook `notebooks/projet_airbnb_complet.ipynb` détaille toute la démarche avec ses graphiques : exploration, nettoyage, analyse descriptive, comparaison des modèles, analyse des erreurs et limites. Il se lance depuis le dossier `notebooks/`, après l'étape 1.
 
 ## Organisation du dépôt
 
@@ -37,8 +42,12 @@ app/api/main.py                  API FastAPI qui sert le modèle
 app/app.py                       WebApp Streamlit, qui appelle l'API
 train_airbnb.py                  nettoyage, comparaison des modèles, export du meilleur
 notebooks/                       démarche détaillée en notebook
+figures/                         figure récapitulative affichée dans la WebApp
 scripts/download_insideairbnb.py téléchargement des données Inside Airbnb
+models/airbnb_price_model.joblib modèle Random Forest entraîné (20 Mo)
 models/model_meta.json           scores des modèles, statistiques par ville, valeurs acceptées
+render.yaml                      déploiement de l'API sur Render
+requirements-api.txt             dépendances de l'API seule
 data/                            données (créées par le script, non versionnées)
 ```
 
@@ -62,9 +71,13 @@ Ensuite, certains prix sont aberrants, jusqu'à 100 666 € la nuit. Comme les p
 
 La colonne `bathrooms` est vide dans toutes les annonces gardées. Le nombre de salles de bain se trouve seulement dans `bathrooms_text`, sous forme de texte (« 1 bath », « 2 baths », « 1 shared bath »), et il faut en extraire le nombre.
 
-Il y a aussi `property_type`, qui compte des dizaines de catégories dont beaucoup très rares, et les fichiers trop lourds pour GitHub.
+Il y a aussi `property_type`, qui compte 87 catégories dont beaucoup très rares.
 
-Enfin, avec pandas 3, `groupby().apply()` ne renvoie plus la colonne de regroupement et le script plantait. On a réécrit le filtrage avec `transform`, qui marche avec pandas 2 et 3.
+Le premier modèle Random Forest pesait 169 Mo, trop lourd pour GitHub et donc pour le déploiement. En imposant au moins 3 annonces par feuille d'arbre (`min_samples_leaf=3`) et en compressant le fichier, il est passé à 20 Mo, avec un score légèrement meilleur : les arbres apprennent moins par cœur les annonces isolées.
+
+Enfin, deux variables prévues au départ ne servent à rien dans cette version des données. `instant_bookable` est vide partout, et toutes les annonces ont été collectées en septembre, donc le mois de collecte ne peut rien dire de la saisonnalité.
+
+Côté code, avec pandas 3, `groupby().apply()` ne renvoie plus la colonne de regroupement et le script plantait. On a réécrit le filtrage avec `transform`, qui marche avec pandas 2 et 3.
 
 ## Nettoyage
 
@@ -86,9 +99,11 @@ Le modèle prend 16 variables : 13 numériques (voyageurs, chambres, lits, salle
 |---|---:|---:|---:|
 | Régression linéaire simple (nombre de voyageurs) | 0,237 | 127,78 € | 94,90 € |
 | Régression linéaire multiple (16 variables) | 0,484 | 105,04 € | 76,82 € |
-| Random Forest (100 arbres, profondeur 16) | 0,684 | 82,19 € | 55,21 € |
+| Random Forest (100 arbres, profondeur 16, 3 annonces min. par feuille) | 0,688 | 81,75 € | 54,87 € |
 
 Le nombre de voyageurs explique à lui seul moins d'un quart des écarts de prix. La régression multiple fait mieux, mais elle suppose que chaque variable joue de façon linéaire, ce qui ne colle pas avec la localisation : la latitude et la longitude n'ont de sens qu'ensemble, quartier par quartier. La Random Forest capte ces effets et se trompe en moyenne de 55 € par nuit. C'est elle que l'API utilise.
+
+Ses erreurs ne sont pas les mêmes partout. Elle se trompe en moyenne de 28 € à Lyon et de 65 € à Paris, où les prix sont plus hauts et plus dispersés. Elle tire aussi les prix vers le milieu : elle surestime les logements à moins de 200 € d'environ 25 €, et sous-estime ceux à plus de 400 € de plus de 100 €. La latitude et la longitude pèsent à elles deux 40 % des décisions du modèle, devant le nombre de chambres (21 %).
 
 ## API et WebApp
 
@@ -103,7 +118,15 @@ Les entrées sont contrôlées : une capacité de 40 voyageurs ou une ville que 
 Exemple d'appel :
 
 ```bash
-curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{"city": "Lyon", "room_type": "Entire home/apt", "property_type_grp": "Entire rental unit", "accommodates": 4, "bedrooms": 2, "beds": 2, "bathrooms": 1, "latitude": 45.75957, "longitude": 4.83664}'
+curl -X POST https://ia-airbnb-api.onrender.com/predict -H "Content-Type: application/json" -d '{"city": "Lyon", "room_type": "Entire home/apt", "property_type_grp": "Entire rental unit", "accommodates": 4, "bedrooms": 2, "beds": 2, "bathrooms": 1, "latitude": 45.75957, "longitude": 4.83664}'
 ```
 
-La WebApp (`app/app.py`, Streamlit) propose un formulaire, envoie le logement à l'API et affiche le prix. Un second onglet montre la comparaison des modèles et les statistiques par ville. Par défaut, elle cherche l'API sur `http://localhost:8000`. Une autre adresse se règle avec la variable d'environnement `API_URL`.
+Réponse : `{"prix": 202.98, "fourchette_basse": 173.0, "fourchette_haute": 233.0, "devise": "€"}`. En local, remplacer l'adresse par `http://localhost:8000`.
+
+La WebApp (`app/app.py`, Streamlit) propose un formulaire, envoie le logement à l'API et affiche le prix. Un second onglet montre la comparaison des modèles et les statistiques par ville. Par défaut, elle cherche l'API sur `http://localhost:8000`. Une autre adresse se règle avec la variable d'environnement `API_URL`, ou dans les secrets Streamlit pour la version en ligne.
+
+## Mise en ligne
+
+- L'API est hébergée sur [Render](https://render.com) à partir de `render.yaml` : Render installe `requirements-api.txt` puis lance `uvicorn app.api.main:app --host 0.0.0.0 --port $PORT`. Chaque push sur `main` la redéploie.
+- La WebApp est hébergée sur [Streamlit Community Cloud](https://streamlit.io/cloud), qui lance `app/app.py` avec Python 3.12. L'adresse de l'API est réglée dans les secrets de l'app (`API_URL = "https://ia-airbnb-api.onrender.com"`).
+- `scikit-learn` est figé à la version 1.10.0 dans les deux fichiers de dépendances : un modèle enregistré avec joblib ne se recharge qu'avec la version qui l'a entraîné.
