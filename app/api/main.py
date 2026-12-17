@@ -31,6 +31,13 @@ model = joblib.load(MODEL_PATH)
 with open(META_PATH, encoding="utf-8") as f:
     meta = json.load(f)
 
+# Carte des zones (scripts/build_zones.py). Facultative : sans elle, seule la route /zones est indisponible
+ZONES_PATH = os.path.join(BASE_DIR, "models", "zones.json")
+zones = None
+if os.path.exists(ZONES_PATH):
+    with open(ZONES_PATH, encoding="utf-8") as f:
+        zones = json.load(f)
+
 app = FastAPI(
     title="API prix Airbnb",
     description="Prédit le prix d'une nuitée Airbnb (Bordeaux, Lyon, Paris, Pays Basque).",
@@ -81,6 +88,22 @@ def options():
         "types_propriete": meta["property_types"],
         "coordonnees_villes": meta["city_coords"],
     }
+
+
+@app.get("/zones")
+def zones_ville(city: str):
+    """Quartiers de la ville au format GeoJSON, avec leur couleur (vert, orange, rouge ou gris)."""
+    if zones is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Carte des zones absente. Lance : python scripts/build_zones.py",
+        )
+    if city not in zones:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Ville inconnue : '{city}'. Valeurs possibles : {list(zones)}",
+        )
+    return zones[city]
 
 
 @app.post("/predict", response_model=Prediction)

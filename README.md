@@ -44,8 +44,10 @@ train_airbnb.py                  nettoyage, comparaison des modèles, export du 
 notebooks/                       démarche détaillée en notebook
 figures/                         figure récapitulative affichée dans la WebApp
 scripts/download_insideairbnb.py téléchargement des données Inside Airbnb
+scripts/build_zones.py           calcul des zones vert / orange / rouge de la carte
 models/airbnb_price_model.joblib modèle Random Forest entraîné (20 Mo)
 models/model_meta.json           scores des modèles, statistiques par ville, valeurs acceptées
+models/zones.json                quartiers de chaque ville avec leur couleur (1 Mo)
 render.yaml                      déploiement de l'API sur Render
 requirements-api.txt             dépendances de l'API seule
 data/                            données (créées par le script, non versionnées)
@@ -111,6 +113,7 @@ L'API (`app/api/main.py`, FastAPI) charge le modèle une seule fois au démarrag
 
 - `GET /` vérifie que l'API tourne ;
 - `GET /options` renvoie les villes et les types de logement que le modèle connaît ;
+- `GET /zones?city=Lyon` renvoie les quartiers de la ville au format GeoJSON, avec leur couleur (voir « Carte des zones ») ;
 - `POST /predict` reçoit les caractéristiques d'un logement et renvoie le prix conseillé, avec une fourchette de plus ou moins 15 %.
 
 Les entrées sont contrôlées : une capacité de 40 voyageurs ou une ville que le modèle n'a jamais vue (Marseille, par exemple) sont refusées avec un message d'erreur, au lieu de renvoyer un prix inventé.
@@ -124,6 +127,27 @@ curl -X POST https://ia-airbnb-api.onrender.com/predict -H "Content-Type: applic
 Réponse : `{"prix": 202.98, "fourchette_basse": 173.0, "fourchette_haute": 233.0, "devise": "€"}`. En local, remplacer l'adresse par `http://localhost:8000`.
 
 La WebApp (`app/app.py`, Streamlit) propose un formulaire, envoie le logement à l'API et affiche le prix. Un second onglet montre la comparaison des modèles et les statistiques par ville. Par défaut, elle cherche l'API sur `http://localhost:8000`. Une autre adresse se règle avec la variable d'environnement `API_URL`, ou dans les secrets Streamlit pour la version en ligne.
+
+## Carte des zones
+
+Sous le formulaire, la WebApp affiche une carte des quartiers de la ville choisie, en trois couleurs : vert (favorable), orange (à surveiller) et rouge (critique). Elle répond à une question que le prix seul ne règle pas : est-ce un bon quartier pour louer sur Airbnb ? Un clic sur la carte place le logement et remplit la latitude et la longitude du formulaire, ce qui évite de les chercher à la main.
+
+La couleur vient de `scripts/build_zones.py`, qui mesure trois choses par quartier sur les annonces nettoyées (mêmes bornes de prix que `train_airbnb.py`) :
+
+- la demande : le nombre médian d'avis laissés sur les 12 derniers mois. Un avis correspond au moins à un séjour, c'est notre mesure des réservations ;
+- le prix médian d'une nuitée ;
+- la concurrence : le nombre d'annonces dans le quartier.
+
+Chaque indicateur est transformé en rang de 0 à 1 à l'intérieur de sa ville, puis on fait la moyenne : `score = (rang demande + rang prix + (1 - rang concurrence)) / 3`. Les quartiers sont ensuite coupés en trois tiers : le tiers du haut est vert, celui du milieu orange, celui du bas rouge. Les rangs sont calculés ville par ville parce que les prix de Paris écraseraient tout le reste : sans ça, Paris serait entièrement vert et Lyon entièrement rouge. Une couleur veut donc dire « mieux ou moins bien que les autres quartiers de la même ville ».
+
+Un quartier avec moins de 15 annonces reste gris : trop peu de données pour conclure. C'est le cas de beaucoup de petites communes du Pays Basque (108 zones grises sur 158), et de 9 quartiers sur 62 à Bordeaux. Au survol, chaque quartier affiche son nombre d'annonces, son prix médian et une phrase qui explique sa couleur (par exemple, pour le 2e arrondissement de Lyon : « Atout : prix élevés. Point faible : beaucoup de concurrence. »).
+
+Les contours des quartiers sont ceux publiés par Inside Airbnb (`neighbourhoods.geojson`, aux mêmes dates que les annonces), arrondis à 4 décimales (environ 10 m) pour que le fichier reste léger. La carte passe par l'API, comme la prédiction : la WebApp appelle `GET /zones` et dessine le résultat avec folium. Pour recalculer les zones :
+
+```bash
+python scripts/download_insideairbnb.py
+python scripts/build_zones.py
+```
 
 ## Mise en ligne
 
