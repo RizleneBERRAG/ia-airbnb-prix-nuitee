@@ -2,7 +2,7 @@
 
 Projet de groupe du cours IA / Machine Learning (M2 IPSSI, MIA5 27.1). Un propriétaire veut mettre son logement sur Airbnb et se demande à quel prix le proposer. On a entraîné un modèle sur les annonces publiques de Bordeaux, Lyon, Paris et du Pays Basque, puis on l'a déployé sous forme d'API, avec une WebApp pour l'utiliser.
 
-Équipe : Rizlène Berrag, Mathis Penagos, Khalil Jaber.
+Équipe : Rizlène Berrag, Mathis Penagos, Khalil Jaber. La répartition des tâches (à faire, en cours, fait) est sur notre [tableau Trello](https://trello.com/b/uvYu5A4c).
 
 ## Lancer le projet
 
