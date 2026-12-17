@@ -1,42 +1,109 @@
-# Projet IA AirBnB — Prédiction du prix d'une nuitée
+# Projet IA Airbnb : prédire le prix d'une nuitée
 
-Ce dépôt contient l'ensemble des livrables pour le projet **IA AirBnB** (prédiction du prix d'une nuitée sur **Bordeaux**, **Lyon**, **Paris** et **Pays Basque**).
+Projet de groupe du cours IA / Machine Learning (M2 IPSSI, MIA5 27.1). Un propriétaire veut mettre son logement sur Airbnb et se demande à quel prix le proposer. On a entraîné un modèle sur les annonces publiques de Bordeaux, Lyon, Paris et du Pays Basque, puis on l'a déployé sous forme d'API, avec une WebApp pour l'utiliser.
 
-## Structure du dépôt GitHub
-```text
-airbnb-price-predictor/
-├── README.md
-├── requirements.txt
-├── app/
-│   └── app.py                          # Application front-end Streamlit
-├── figures/
-│   └── eda_and_model_results.png       # Visualisations EDA & comparaison réel/prédit
-├── models/
-│   ├── airbnb_price_model.joblib       # Modèle entraîné (Random Forest Regressor)
-│   └── model_meta.json                 # Métadonnées, métriques, dates et coordonnées médianes
-├── notebooks/
-│   └── projet_airbnb_pipeline.ipynb    # Pipeline complet (collecte, nettoyage, EDA, ML)
-└── scripts/
-    └── download_insideairbnb.py        # Script d'aide au téléchargement multi-villes / multi-dates
-```
+Équipe : Rizlène Berrag, Mathis Penagos, Khalil Jaber.
 
-## Installation & Lancement de l'application
+## Lancer le projet
+
+Python 3.10 ou plus récent. Toutes les commandes se lancent depuis la racine du dépôt.
+
 ```bash
+python -m venv .venv
+# Windows : .venv\Scripts\activate    macOS / Linux : source .venv/bin/activate
 pip install -r requirements.txt
+
+# 1. Télécharger les données (environ 58 Mo compressés, 260 Mo une fois décompressés)
+python scripts/download_insideairbnb.py
+
+# 2. Nettoyer les données et entraîner les modèles (environ 15 secondes)
+python train_airbnb.py
+
+# 3. Lancer l'API du modèle (http://localhost:8000, documentation sur /docs)
+uvicorn app.api.main:app
+
+# 4. Dans un second terminal, lancer la WebApp (http://localhost:8501)
 streamlit run app/app.py
 ```
 
-## Résultats obtenus sur les 4 jeux de données (Bordeaux, Lyon, Paris, Pays Basque)
-- **Données brutes :** `110 198` annonces (`90` colonnes + métadonnées)
-- **Données nettoyées (hors prix manquants et outliers IQR) :** `60 723` annonces
-  - Bordeaux : `7 280` annonces (prix moyen `123.06`, médiane `102.82`)
-  - Lyon : `4 790` annonces (prix moyen `119.01`, médiane `106.50`)
-  - Paris : `40 930` annonces (prix moyen `184.42`, médiane `144.89`)
-  - Pays Basque : `7 723` annonces (prix moyen `166.29`, médiane `131.75`)
+Les données et le modèle entraîné ne sont pas dans le dépôt : GitHub refuse les fichiers de plus de 100 Mo (le fichier de Paris fait 180 Mo, le modèle 169 Mo). Les étapes 1 et 2 les recréent à l'identique.
 
-### Comparaison des modèles (jeu de test 20 %)
+Le notebook `notebooks/projet_airbnb_complet.ipynb` reprend la même démarche cellule par cellule.
+
+## Organisation du dépôt
+
+```text
+app/api/main.py                  API FastAPI qui sert le modèle
+app/app.py                       WebApp Streamlit, qui appelle l'API
+train_airbnb.py                  nettoyage, comparaison des modèles, export du meilleur
+notebooks/                       démarche détaillée en notebook
+scripts/download_insideairbnb.py téléchargement des données Inside Airbnb
+models/model_meta.json           scores des modèles, statistiques par ville, valeurs acceptées
+data/                            données (créées par le script, non versionnées)
+```
+
+## Les données
+
+Les annonces viennent d'[Inside Airbnb](https://insideairbnb.com/get-the-data/) (licence CC BY 4.0), dans les dernières versions publiées en septembre 2026 : 110 198 annonces et 90 colonnes au total.
+
+| Ville | Annonces brutes | Annonces gardées | Prix médian | Prix moyen |
+|---|---:|---:|---:|---:|
+| Bordeaux | 12 063 | 7 280 | 102,82 € | 123,06 € |
+| Lyon | 9 201 | 4 790 | 106,50 € | 119,01 € |
+| Paris | 77 149 | 41 026 | 207,25 € | 250,05 € |
+| Pays Basque | 11 785 | 7 723 | 131,75 € | 166,29 € |
+| Total | 110 198 | 60 819 | | |
+
+## Problèmes rencontrés
+
+Le premier problème est le prix lui-même. Il est stocké en texte (`$75.81`), avec un symbole dollar alors que les montants sont en euros, et il manque dans 45 512 annonces, soit 41 %. Sans prix, une annonce ne sert à rien pour entraîner le modèle, donc on les a retirées. C'est la plus grosse perte du nettoyage : il ne reste que 64 686 annonces exploitables.
+
+Ensuite, certains prix sont aberrants, jusqu'à 100 666 € la nuit. Comme les prix de Paris n'ont rien à voir avec ceux de Lyon, un seuil unique aurait coupé trop de logements parisiens ou gardé trop d'erreurs ailleurs. On calcule donc les bornes ville par ville.
+
+La colonne `bathrooms` est vide dans toutes les annonces gardées. Le nombre de salles de bain se trouve seulement dans `bathrooms_text`, sous forme de texte (« 1 bath », « 2 baths », « 1 shared bath »), et il faut en extraire le nombre.
+
+Il y a aussi `property_type`, qui compte des dizaines de catégories dont beaucoup très rares, et les fichiers trop lourds pour GitHub.
+
+Enfin, avec pandas 3, `groupby().apply()` ne renvoie plus la colonne de regroupement et le script plantait. On a réécrit le filtrage avec `transform`, qui marche avec pandas 2 et 3.
+
+## Nettoyage
+
+Les étapes, dans l'ordre de `train_airbnb.py` :
+
+1. Conversion du prix en nombre (suppression de `$`, `€` et des séparateurs de milliers), puis suppression des annonces sans prix ou à 0 €.
+2. Salles de bain : extraction du nombre depuis `bathrooms_text`.
+3. Doublons : suppression sur l'identifiant de l'annonce, la date de collecte et la ville (aucun trouvé dans cette version des données).
+4. Superhost et réservation instantanée : passage de `t` / `f` à 1 / 0.
+5. Prix aberrants, ville par ville : on garde les prix entre Q1 − 1,5 × IQR et Q3 + 2 × IQR, sans descendre sous 15 € ni dépasser 1 000 €.
+6. Types de propriété : on garde les 12 plus fréquents, les autres sont regroupés dans « Other ».
+7. Valeurs manquantes restantes : remplacées dans le pipeline du modèle, par la médiane pour les nombres et par la valeur la plus fréquente pour les catégories. Ces valeurs sont calculées sur le jeu d'entraînement seulement, pour ne pas faire fuiter d'information du jeu de test.
+
+## Modélisation
+
+Le modèle prend 16 variables : 13 numériques (voyageurs, chambres, lits, salles de bain, nuits minimum, note, nombre d'avis, disponibilité sur 30 jours, latitude, longitude, superhost, réservation instantanée, mois) et 3 catégorielles (ville, type de logement, type de propriété). Les variables numériques sont standardisées et les catégorielles encodées en one-hot. On garde 20 % des annonces pour le test (`random_state=42`).
+
 | Modèle | R² | RMSE | MAE |
 |---|---:|---:|---:|
-| Régression linéaire simple (`accommodates`) | `0.3887` | `86.26` | `60.20` |
-| Régression linéaire multiple (16 features) | `0.4832` | `79.31` | `54.82` |
-| **Random Forest Regressor** | **`0.6409`** | **`66.13`** | **`43.67`** |
+| Régression linéaire simple (nombre de voyageurs) | 0,237 | 127,78 € | 94,90 € |
+| Régression linéaire multiple (16 variables) | 0,484 | 105,04 € | 76,82 € |
+| Random Forest (100 arbres, profondeur 16) | 0,684 | 82,19 € | 55,21 € |
+
+Le nombre de voyageurs explique à lui seul moins d'un quart des écarts de prix. La régression multiple fait mieux, mais elle suppose que chaque variable joue de façon linéaire, ce qui ne colle pas avec la localisation : la latitude et la longitude n'ont de sens qu'ensemble, quartier par quartier. La Random Forest capte ces effets et se trompe en moyenne de 55 € par nuit. C'est elle que l'API utilise.
+
+## API et WebApp
+
+L'API (`app/api/main.py`, FastAPI) charge le modèle une seule fois au démarrage et propose trois routes :
+
+- `GET /` vérifie que l'API tourne ;
+- `GET /options` renvoie les villes et les types de logement que le modèle connaît ;
+- `POST /predict` reçoit les caractéristiques d'un logement et renvoie le prix conseillé, avec une fourchette de plus ou moins 15 %.
+
+Les entrées sont contrôlées : une capacité de 40 voyageurs ou une ville que le modèle n'a jamais vue (Marseille, par exemple) sont refusées avec un message d'erreur, au lieu de renvoyer un prix inventé.
+
+Exemple d'appel :
+
+```bash
+curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{"city": "Lyon", "room_type": "Entire home/apt", "property_type_grp": "Entire rental unit", "accommodates": 4, "bedrooms": 2, "beds": 2, "bathrooms": 1, "latitude": 45.75957, "longitude": 4.83664}'
+```
+
+La WebApp (`app/app.py`, Streamlit) propose un formulaire, envoie le logement à l'API et affiche le prix. Un second onglet montre la comparaison des modèles et les statistiques par ville. Par défaut, elle cherche l'API sur `http://localhost:8000`. Une autre adresse se règle avec la variable d'environnement `API_URL`.

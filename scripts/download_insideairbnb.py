@@ -1,52 +1,64 @@
 """
-Script d'aide pour télécharger l'ensemble des fichiers listings.csv.gz
-depuis Inside Airbnb (http://insideairbnb.com/get-the-data/) pour :
-- Bordeaux (bordeaux)
-- Lyon (lyon)
-- Paris (paris)
-- Pays Basque (pays-basque)
+Télécharge les fichiers listings.csv.gz d'Inside Airbnb (http://insideairbnb.com/get-the-data/)
+pour Bordeaux, Lyon, Paris et le Pays Basque, puis les décompresse dans data/
+sous les noms qu'attend train_airbnb.py.
 
-Usage :
-  Renseigne ci-dessous les URLs exactes des dates disponibles sur Inside Airbnb,
-  puis lance : python scripts/download_insideairbnb.py
+Usage (depuis la racine du projet) :
+  python scripts/download_insideairbnb.py
 """
+import gzip
 import os
+import shutil
+
 import requests
 
-OUTPUT_DIR = "data/raw"
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+RAW_DIR = "data/raw"  # fichiers .csv.gz d'origine
+DATA_DIR = "data"     # fichiers décompressés lus par train_airbnb.py
+os.makedirs(RAW_DIR, exist_ok=True)
 
-# Exemple de structure d'URL Inside Airbnb (remplacer/compléter avec toutes les dates affichées sur le site)
-URLS = {
-    "bordeaux": [
-        # "https://data.insideairbnb.com/france/nouvelle-aquitaine/bordeaux/2026-09-19/data/listings.csv.gz",
-    ],
-    "lyon": [
-        # "https://data.insideairbnb.com/france/auvergne-rhone-alpes/lyon/2026-09-19/data/listings.csv.gz",
-    ],
-    "paris": [
-        # "https://data.insideairbnb.com/france/ile-de-france/paris/2026-09-19/data/listings.csv.gz",
-    ],
-    "pays_basque": [
-        # "https://data.insideairbnb.com/france/nouvelle-aquitaine/pays-basque/2026-09-19/data/listings.csv.gz",
-    ],
+# Dernières données publiées par Inside Airbnb (septembre 2026)
+# ville : (url, nom du fichier attendu par train_airbnb.py)
+SOURCES = {
+    "bordeaux": (
+        "https://data.insideairbnb.com/france/nouvelle-aquitaine/bordeaux/2026-09-17/data/listings.csv.gz",
+        "listings.csv",
+    ),
+    "lyon": (
+        "https://data.insideairbnb.com/france/auvergne-rhone-alpes/lyon/2026-09-17/data/listings.csv.gz",
+        "listings-2.csv",
+    ),
+    "paris": (
+        "https://data.insideairbnb.com/france/ile-de-france/paris/2026-09-16/data/listings.csv.gz",
+        "listings-3.csv",
+    ),
+    "pays_basque": (
+        "https://data.insideairbnb.com/france/pyr%C3%A9n%C3%A9es-atlantiques/pays-basque/2026-09-19/data/listings.csv.gz",
+        "listings-4.csv",
+    ),
 }
 
+
 def download_all():
-    for city, urls in URLS.items():
-        for url in urls:
-            date_tag = url.split("/")[-3]
-            out_path = os.path.join(OUTPUT_DIR, f"{city}_{date_tag}_listings.csv.gz")
-            if os.path.exists(out_path):
-                print(f"[SKIP] Déjà présent : {out_path}")
-                continue
-            print(f"[GET] {url} -> {out_path}")
+    for city, (url, csv_name) in SOURCES.items():
+        date_tag = url.split("/")[-3]
+        gz_path = os.path.join(RAW_DIR, f"{city}_{date_tag}_listings.csv.gz")
+        csv_path = os.path.join(DATA_DIR, csv_name)
+
+        if os.path.exists(gz_path):
+            print(f"[SKIP] Déjà présent : {gz_path}")
+        else:
+            print(f"[GET] {url} -> {gz_path}")
             r = requests.get(url, stream=True, timeout=60)
             r.raise_for_status()
-            with open(out_path, "wb") as f:
+            with open(gz_path, "wb") as f:
                 for chunk in r.iter_content(chunk_size=1024 * 1024):
                     f.write(chunk)
-            print(f"[OK] {out_path}")
+
+        # Décompression vers le nom lu par train_airbnb.py
+        with gzip.open(gz_path, "rb") as src, open(csv_path, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        print(f"[OK] {city} -> {csv_path}")
+
 
 if __name__ == "__main__":
     download_all()
