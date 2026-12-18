@@ -36,7 +36,9 @@ def reveiller_api():
     return True
 
 @st.cache_resource
-def load_meta():
+def load_meta(date_fichier):
+    # date_fichier fait partie de la clé du cache : quand model_meta.json change (nouveau modèle poussé),
+    # le cache est recalculé. Sans ça, Streamlit Cloud gardait l'ancien fichier en mémoire après un push.
     with open(META_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -54,7 +56,7 @@ def charger_zones(city):
     except requests.exceptions.RequestException:
         return None
 
-meta = load_meta()
+meta = load_meta(os.path.getmtime(META_PATH))
 reveiller_api()
 
 NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
