@@ -57,6 +57,9 @@ def charger_zones(city):
 meta = load_meta()
 reveiller_api()
 
+NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+             "août", "septembre", "octobre", "novembre", "décembre"]
+
 LEGENDE = {
     "vert": ("#2e9d4f", "Favorable"),
     "orange": ("#f0a030", "À surveiller"),
@@ -151,7 +154,15 @@ with tab_pred:
         review_scores_rating = st.slider("Note globale (/5)", 1.0, 5.0, 4.7, 0.05)
         number_of_reviews = st.number_input("Nombre d'avis", min_value=0, max_value=1000, value=25)
         availability_30 = st.slider("Disponibilités sur les 30 prochains jours", 0, 30, 15)
-        scrape_month = st.selectbox("Mois de référence (saisonnalité)", list(range(1, 13)), index=8)
+        # Seulement les mois que le modèle a appris : les collectes de décembre à février n'ont pas de prix
+        mois_appris = sorted(int(m) for m in meta.get("prix_median_par_mois", {}).get(city, {}) if m) or [9]
+        scrape_month = st.selectbox(
+            "Mois du séjour (saisonnalité)", mois_appris,
+            index=mois_appris.index(9) if 9 in mois_appris else 0,
+            format_func=lambda m: NOMS_MOIS[m - 1],
+            help="Mois appris à partir des collectes mensuelles d'Inside Airbnb. "
+                 "Décembre, janvier et février ne sont pas proposés : ces collectes ne contiennent pas de prix.",
+        )
         host_is_superhost = st.checkbox("Hôte Superhost", value=True)
         instant_bookable = st.checkbox("Réservation instantanée", value=True)
 
@@ -227,8 +238,19 @@ with tab_pred:
             )
 
 with tab_eda:
-    st.subheader("Comparaison des modèles sur le jeu de test (20 %)")
+    st.subheader("Comparaison des modèles sur le jeu de test (20 % des annonces, jamais vues à l'entraînement)")
     st.dataframe(pd.DataFrame(meta["model_metrics"]), use_container_width=True, hide_index=True)
+
+    if meta.get("comparaison_dates"):
+        st.subheader("Avant / après l'ajout des 12 collectes mensuelles")
+        st.caption(
+            "Random Forest entraînée sur la seule collecte de septembre 2026 (avant) ou sur les 12 collectes "
+            "(après), évaluée sur les mêmes annonces de test, jamais vues à l'entraînement."
+        )
+        st.dataframe(
+            pd.DataFrame(meta["comparaison_dates"])[["Test", "Modèle", "R2", "RMSE", "MAE", "Lignes d'entraînement"]],
+            use_container_width=True, hide_index=True,
+        )
 
     st.subheader("Statistiques descriptives par ville (après nettoyage IQR)")
     stats_df = pd.DataFrame.from_dict(meta["summary_city"], orient="index").reset_index().rename(columns={"index": "Ville"})

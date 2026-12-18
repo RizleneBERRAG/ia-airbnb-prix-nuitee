@@ -18,10 +18,10 @@ python -m venv .venv
 # Windows : .venv\Scripts\activate    macOS / Linux : source .venv/bin/activate
 pip install -r requirements.txt
 
-# 1. Télécharger les données (environ 58 Mo compressés, 260 Mo une fois décompressés)
+# 1. Télécharger les données : 47 collectes mensuelles, environ 515 Mo compressés (quelques minutes)
 python scripts/download_insideairbnb.py
 
-# 2. Nettoyer les données et réentraîner les modèles (facultatif, le modèle est déjà dans models/)
+# 2. Nettoyer les données et réentraîner les modèles (facultatif, le modèle est déjà dans models/, environ 1 min 30)
 python train_airbnb.py
 
 # 3. Lancer l'API du modèle (http://localhost:8000, documentation sur /docs)
@@ -55,19 +55,25 @@ data/                            données (créées par le script, non versionn�
 
 ## Les données
 
-Les annonces viennent d'[Inside Airbnb](https://insideairbnb.com/get-the-data/) (licence CC BY 4.0), dans les dernières versions publiées en septembre 2026 : 110 198 annonces et 90 colonnes au total.
+Les annonces viennent d'[Inside Airbnb](https://insideairbnb.com/fr/get-the-data/) (licence CC BY 4.0). Le sujet demande toutes les dates possibles : on prend les collectes des 12 derniers mois, d'octobre 2025 à septembre 2026. Inside Airbnb relève les annonces une fois par mois, mais sa page n'affiche que la dernière collecte. Les précédentes restent téléchargeables à la même adresse en changeant la date. On les a trouvées en testant chaque jour de l'année : 12 collectes pour Bordeaux, Lyon et le Pays Basque, et 11 pour Paris, publiée seulement à partir de novembre 2025. Les archives de Bordeaux, Lyon et du Pays Basque remontent jusqu'en 2024, mais 12 mois couvrent déjà toutes les saisons.
 
-| Ville | Annonces brutes | Annonces gardées | Prix médian | Prix moyen |
-|---|---:|---:|---:|---:|
-| Bordeaux | 12 063 | 7 280 | 102,82 € | 123,06 € |
-| Lyon | 9 201 | 4 790 | 106,50 € | 119,01 € |
-| Paris | 77 149 | 41 026 | 207,25 € | 250,05 € |
-| Pays Basque | 11 785 | 7 723 | 131,75 € | 166,29 € |
-| Total | 110 198 | 60 819 | | |
+| Ville | Collectes | Lignes (toutes collectes) | Lignes avec un prix | Annonces différentes | Lignes gardées | Prix médian |
+|---|---:|---:|---:|---:|---:|---:|
+| Bordeaux | 12 | 122 022 | 67 978 | 15 441 | 63 885 | 95,00 € |
+| Lyon | 12 | 90 838 | 45 066 | 12 119 | 42 615 | 97,27 € |
+| Paris | 11 | 694 633 | 348 915 | 100 520 | 327 640 | 191,15 € |
+| Pays Basque | 12 | 133 168 | 80 668 | 14 862 | 74 421 | 129,29 € |
+| Total | 47 | 1 040 661 | 542 627 | 142 942 | 508 561 | |
+
+Une même annonce revient à chaque collecte : 508 561 lignes gardées pour 103 073 annonces différentes.
 
 ## Problèmes rencontrés
 
-Le premier problème est le prix lui-même. Il est stocké en texte (`$75.81`), avec un symbole dollar alors que les montants sont en euros, et il manque dans 45 512 annonces, soit 41 %. Sans prix, une annonce ne sert à rien pour entraîner le modèle, donc on les a retirées. C'est la plus grosse perte du nettoyage : il ne reste que 64 686 annonces exploitables.
+Le premier problème est le prix lui-même. Il est stocké en texte (`$75.81`), avec un symbole dollar alors que les montants sont en euros, et il manque dans près d'une ligne sur deux. Sans prix, une ligne ne sert à rien pour entraîner le modèle, donc on les a retirées.
+
+Ce manque n'est pas réparti au hasard : les collectes de décembre 2025, janvier et février 2026 n'ont aucun prix, dans les quatre villes. Inside Airbnb n'a pas publié la colonne ces mois-là. Le modèle ne connaît donc pas l'hiver. La WebApp ne propose que les mois appris (mars à novembre) et l'API refuse les autres, au lieu d'inventer un prix.
+
+Autre surprise : les prix d'octobre et novembre 2025 sont environ 30 % plus bas que ceux de mars à septembre, dans les quatre villes en même temps (Bordeaux : 77 € de prix médian en octobre 2025, 108 € en mars 2026). C'est peut-être la basse saison, ou un changement dans la façon dont Inside Airbnb relève les prix. Les données ne permettent pas de trancher, et le modèle apprend simplement que ces mois-là sont moins chers.
 
 Ensuite, certains prix sont aberrants, jusqu'à 100 666 € la nuit. Comme les prix de Paris n'ont rien à voir avec ceux de Lyon, un seuil unique aurait coupé trop de logements parisiens ou gardé trop d'erreurs ailleurs. On calcule donc les bornes ville par ville.
 
@@ -75,9 +81,11 @@ La colonne `bathrooms` est vide dans toutes les annonces gardées. Le nombre de 
 
 Il y a aussi `property_type`, qui compte 87 catégories dont beaucoup très rares.
 
-Le premier modèle Random Forest pesait 169 Mo, trop lourd pour GitHub et donc pour le déploiement. En imposant au moins 3 annonces par feuille d'arbre (`min_samples_leaf=3`) et en compressant le fichier, il est passé à 20 Mo, avec un score légèrement meilleur : les arbres apprennent moins par cœur les annonces isolées.
+Le premier modèle Random Forest pesait 169 Mo, trop lourd pour GitHub et donc pour le déploiement. En imposant au moins 3 annonces par feuille d'arbre (`min_samples_leaf=3`) et en compressant le fichier, il est passé à 20 Mo. Avec 12 mois de données, il y a huit fois plus de lignes, et des arbres entraînés sur tout auraient de nouveau fait un modèle énorme. Chaque arbre apprend donc sur 50 000 lignes tirées au hasard (`max_samples`) : la forêt voit toutes les données, le modèle fait 25 Mo et l'API tient dans les 512 Mo de Render (environ 320 Mo utilisés). Monter à 120 000 lignes par arbre donne un modèle de 39 Mo sans meilleur score.
 
-Enfin, deux variables prévues au départ ne servent à rien dans cette version des données. `instant_bookable` est vide partout, et toutes les annonces ont été collectées en septembre, donc le mois de collecte ne peut rien dire de la saisonnalité.
+`instant_bookable` est vide partout, cette variable ne sert donc à rien.
+
+Les 47 fichiers complets ne tiendraient pas en mémoire. `train_airbnb.py` ne lit que les 18 colonnes utiles, directement dans les fichiers compressés.
 
 Côté code, avec pandas 3, `groupby().apply()` ne renvoie plus la colonne de regroupement et le script plantait. On a réécrit le filtrage avec `transform`, qui marche avec pandas 2 et 3.
 
@@ -87,7 +95,7 @@ Les étapes, dans l'ordre de `train_airbnb.py` :
 
 1. Conversion du prix en nombre (suppression de `$`, `€` et des séparateurs de milliers), puis suppression des annonces sans prix ou à 0 €.
 2. Salles de bain : extraction du nombre depuis `bathrooms_text`.
-3. Doublons : suppression sur l'identifiant de l'annonce, la date de collecte et la ville (aucun trouvé dans cette version des données).
+3. Doublons : une annonce peut apparaître une fois par collecte, pas plus. On supprime les doublons sur l'identifiant, la date de collecte et la ville.
 4. Superhost et réservation instantanée : passage de `t` / `f` à 1 / 0.
 5. Prix aberrants, ville par ville : on garde les prix entre Q1 − 1,5 × IQR et Q3 + 2 × IQR, sans descendre sous 15 € ni dépasser 1 000 €.
 6. Types de propriété : on garde les 12 plus fréquents, les autres sont regroupés dans « Other ».
@@ -95,15 +103,34 @@ Les étapes, dans l'ordre de `train_airbnb.py` :
 
 ## Modélisation
 
-Le modèle prend 16 variables : 13 numériques (voyageurs, chambres, lits, salles de bain, nuits minimum, note, nombre d'avis, disponibilité sur 30 jours, latitude, longitude, superhost, réservation instantanée, mois) et 3 catégorielles (ville, type de logement, type de propriété). Les variables numériques sont standardisées et les catégorielles encodées en one-hot. On garde 20 % des annonces pour le test (`random_state=42`).
+Le modèle prend 16 variables : 13 numériques (voyageurs, chambres, lits, salles de bain, nuits minimum, note, nombre d'avis, disponibilité sur 30 jours, latitude, longitude, superhost, réservation instantanée, mois de la collecte) et 3 catégorielles (ville, type de logement, type de propriété). Les variables numériques sont standardisées et les catégorielles encodées en one-hot.
+
+On garde 20 % des annonces pour le test, et la séparation se fait par annonce (`GroupShuffleSplit` sur `id`, `random_state=42`), pas par ligne. Une annonce revient chaque mois avec presque le même prix : si ses lignes étaient réparties entre entraînement et test, le modèle « reconnaîtrait » l'annonce et le score serait trop optimiste. Ici, toutes les annonces de test sont inconnues du modèle.
 
 | Modèle | R² | RMSE | MAE |
 |---|---:|---:|---:|
-| Régression linéaire simple (nombre de voyageurs) | 0,237 | 127,78 € | 94,90 € |
-| Régression linéaire multiple (16 variables) | 0,484 | 105,04 € | 76,82 € |
-| Random Forest (100 arbres, profondeur 16, 3 annonces min. par feuille) | 0,688 | 81,75 € | 54,87 € |
+| Régression linéaire simple (nombre de voyageurs) | 0,234 | 117,56 € | 86,21 € |
+| Régression linéaire multiple (16 variables) | 0,471 | 97,69 € | 70,35 € |
+| Random Forest (100 arbres, profondeur 16, 3 annonces min. par feuille, 50 000 lignes par arbre) | 0,664 | 77,86 € | 52,18 € |
 
-Le nombre de voyageurs explique à lui seul moins d'un quart des écarts de prix. La régression multiple fait mieux, mais elle suppose que chaque variable joue de façon linéaire, ce qui ne colle pas avec la localisation : la latitude et la longitude n'ont de sens qu'ensemble, quartier par quartier. La Random Forest capte ces effets et se trompe en moyenne de 55 € par nuit. C'est elle que l'API utilise.
+Le nombre de voyageurs explique à lui seul moins d'un quart des écarts de prix. La régression multiple fait mieux, mais elle suppose que chaque variable joue de façon linéaire, ce qui ne colle pas avec la localisation : la latitude et la longitude n'ont de sens qu'ensemble, quartier par quartier. La Random Forest capte ces effets et se trompe en moyenne de 52 € par nuit. C'est elle que l'API utilise.
+
+### Avant / après : ce qu'apportent les 12 mois de collectes
+
+La première version n'utilisait que la collecte de septembre 2026. Pour mesurer ce qu'apportent les autres mois, `train_airbnb.py` entraîne aussi cet ancien modèle, sur la seule collecte de septembre, et compare les deux sur les mêmes annonces de test, qu'aucun des deux n'a vues :
+
+| Testé sur | Modèle | R² | MAE (erreur moyenne) | Lignes d'entraînement |
+|---|---|---:|---:|---:|
+| Toute l'année | Avant : septembre 2026 seul | 0,569 | 63,38 € | 48 250 |
+| Toute l'année | **Après : 12 collectes mensuelles** | **0,664** | **52,18 €** | 406 989 |
+| Septembre 2026 | Avant : septembre 2026 seul | 0,678 | 54,10 € | 48 250 |
+| Septembre 2026 | Après : 12 collectes mensuelles | 0,660 | 54,28 € | 406 989 |
+
+Sur l'année, l'erreur moyenne baisse de 11 € (−18 %). L'ancien modèle croyait que les prix de septembre valaient toute l'année. En septembre, les deux font jeu égal : le nouveau modèle ne perd rien sur le mois que l'ancien connaissait par cœur.
+
+Le gain ne vient pas seulement d'octobre et novembre, plus bas que le reste. De mars à septembre, l'erreur moyenne passe de 60,71 € à 53,99 € (−11 %), et le plus gros écart est en été : 67 € d'erreur en juillet et août avant, 54 € après. Le prix suit maintenant la saison : pour le même appartement de 4 voyageurs à Lyon, le modèle conseille 179 € en juillet et 135 € en novembre.
+
+Le notebook détaille la démarche sur la collecte de septembre 2026. Les chiffres ci-dessous en viennent.
 
 Ses erreurs ne sont pas les mêmes partout. Elle se trompe en moyenne de 28 € à Lyon et de 65 € à Paris, où les prix sont plus hauts et plus dispersés. Elle tire aussi les prix vers le milieu : elle surestime les logements à moins de 200 € d'environ 25 €, et sous-estime ceux à plus de 400 € de plus de 100 €. La latitude et la longitude pèsent à elles deux 40 % des décisions du modèle, devant le nombre de chambres (21 %).
 
@@ -116,7 +143,7 @@ L'API (`app/api/main.py`, FastAPI) charge le modèle une seule fois au démarrag
 - `GET /zones?city=Lyon` renvoie les quartiers de la ville au format GeoJSON, avec leur couleur (voir « Carte des zones ») ;
 - `POST /predict` reçoit les caractéristiques d'un logement et renvoie le prix conseillé, avec une fourchette de plus ou moins 15 %.
 
-Les entrées sont contrôlées : une capacité de 40 voyageurs ou une ville que le modèle n'a jamais vue (Marseille, par exemple) sont refusées avec un message d'erreur, au lieu de renvoyer un prix inventé.
+Les entrées sont contrôlées : une capacité de 40 voyageurs, une ville que le modèle n'a jamais vue (Marseille, par exemple) ou un mois sans données (décembre à février) sont refusés avec un message d'erreur, au lieu de renvoyer un prix inventé.
 
 Exemple d'appel :
 

@@ -120,6 +120,15 @@ def predire(logement: Logement):
                 detail=f"{champ} inconnu : '{getattr(logement, champ)}'. Valeurs possibles : {valeurs}",
             )
 
+    # Les collectes de décembre à février n'ont pas de prix : le modèle n'a pas appris ces mois-là
+    mois_appris = sorted(int(m) for m in meta.get("prix_median_par_mois", {}).get(logement.city, {}))
+    if mois_appris and logement.scrape_month not in mois_appris:
+        raise HTTPException(
+            status_code=422,
+            detail=f"scrape_month {logement.scrape_month} non appris pour {logement.city}. "
+                   f"Mois possibles : {mois_appris}",
+        )
+
     donnees = logement.model_dump()
     # Le modèle attend des 0/1 pour ces deux colonnes (voir train_airbnb.py)
     donnees["host_is_superhost_bin"] = int(donnees.pop("host_is_superhost"))
